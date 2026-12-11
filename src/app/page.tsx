@@ -1,254 +1,1048 @@
-// At top of page.tsx, make sure this line exists:
 'use client'
-import { useState, useTransition } from 'react'
-import { FileText, Loader2, CheckCircle, Download, Copy } from 'lucide-react'
-import { usePdfUpload, type OcrResult } from '@/lib/usePdfUpload'
 
-import { generateExamQuestions, type ExamQuestion } from '@/lib/aiQuestions'
+import { useEffect, useState, useTransition } from 'react'
+import {
+  FileText,
+  Loader2,
+  CheckCircle2,
+  Download,
+  Copy,
+  Check,
+  Sparkles,
+  RotateCcw,
+  Printer,
+  Eye,
+  EyeOff,
+  SlidersHorizontal,
+  BookOpen,
+  AlertCircle,
+  Languages,
+  Pencil,
+  Trash2,
+  GraduationCap,
+  FileCheck2,
+} from 'lucide-react'
+import { usePdfUpload } from '@/lib/usePdfUpload'
+import {
+  generateExamQuestions,
+  translateQuestionsApi,
+  translateTextApi,
+  cleanTamilTextApi,
+  type ExamQuestion,
+} from '@/lib/aiQuestions'
+import { TRANSLATIONS, type UiLang } from '@/lib/i18n'
 
 export default function Home() {
-  const [activeStep, setActiveStep] = useState<'upload' | 'ocr' | 'questions'>('upload')
-  const [questions, setQuestions] = useState<ExamQuestion[]>([])
-  const [isGenerating, startGenerating] = useTransition()
-  
-  const { loading, ocrResult, error, getRootProps, getInputProps, isDragActive, progress, setOcrResult, setError } = usePdfUpload()
+  const [uiLang, setUiLang] = useState<UiLang>('ta')
+  const t = TRANSLATIONS[uiLang]
 
-  const generateQuestions = async () => {
-    if (!ocrResult) return
-    
+  const [activeStep, setActiveStep] = useState<'upload' | 'review' | 'questions'>('upload')
+  const [questions, setQuestions] = useState<ExamQuestion[]>([])
+  const [modelUsed, setModelUsed] = useState<string>('')
+  const [generationSource, setGenerationSource] = useState<'modal-ollama' | 'gemini' | 'local' | ''>('')
+  const [isGenerating, startGenerating] = useTransition()
+  const [isTranslating, setIsTranslating] = useState(false)
+  const [isCleaning, setIsCleaning] = useState(false)
+  const [paperLang, setPaperLang] = useState<'ta' | 'en'>('ta')
+
+  // Exam configuration
+  const [questionCount, setQuestionCount] = useState<number>(6)
+  const [difficulty, setDifficulty] = useState<'easy' | 'medium' | 'hard'>('medium')
+  const [selectedTypes, setSelectedTypes] = useState<Array<'mcq' | 'short' | 'essay'>>([
+    'mcq',
+    'short',
+  ])
+
+  // Printable Exam Header Metadata
+  const [institution, setInstitution] = useState('')
+  const [examTitle, setExamTitle] = useState('')
+  const [examDuration, setExamDuration] = useState('')
+
+  // Paper / Quiz / Editor state
+  const [viewMode, setViewMode] = useState<'paper' | 'quiz'>('paper')
+  const [showAnswers, setShowAnswers] = useState(true)
+  const [copied, setCopied] = useState(false)
+  const [editableText, setEditableText] = useState('')
+  const [editingIndex, setEditingIndex] = useState<number | null>(null)
+  const [editDraft, setEditDraft] = useState<ExamQuestion | null>(null)
+
+  // Quiz state
+  const [quizAnswers, setQuizAnswers] = useState<Record<number, string>>({})
+  const [quizSubmitted, setQuizSubmitted] = useState(false)
+
+  const {
+    loading,
+    ocrResult,
+    progress,
+    statusMessage,
+    error,
+    canRescanOcr,
+    getRootProps,
+    getInputProps,
+    isDragActive,
+    setOcrResult,
+    setError,
+    loadDemoText,
+    rescanWithOcr,
+  } = usePdfUpload()
+
+  useEffect(() => {
+    try {
+      const savedLang = localStorage.getItem('tamil-exam-ui-lang')
+      if (savedLang === 'en' || savedLang === 'ta') setUiLang(savedLang)
+    } catch {
+      // ignore storage errors
+    }
+  }, [])
+
+  const toggleUiLang = () => {
+    const next: UiLang = uiLang === 'ta' ? 'en' : 'ta'
+    setUiLang(next)
+    try {
+      localStorage.setItem('tamil-exam-ui-lang', next)
+    } catch {
+      // ignore
+    }
+  }
+
+  const currentStep =
+    activeStep === 'questions' && questions.length > 0
+      ? 'questions'
+      : ocrResult && !loading
+        ? 'review'
+        : 'upload'
+
+  const activeText = editableText || ocrResult?.text || ''
+
+  const toggleType = (type: 'mcq' | 'short' | 'essay') => {
+    setSelectedTypes((prev) => {
+      if (prev.includes(type)) {
+        return prev.length > 1 ? prev.filter((tItem) => tItem !== type) : prev
+      }
+      return [...prev, type]
+    })
+  }
+
+  const handleOpenManualText = () => {
+    setError(null)
+    setOcrResult({
+      text: '',
+      confidence: 100,
+      pages: 1,
+      method: 'demo',
+      fileName: 'manual-input.txt',
+    })
+    setEditableText('')
+  }
+
+  const handleGenerate = () => {
+    if (activeText.trim().length < 20) return
+
     startGenerating(async () => {
-      const result = await generateExamQuestions(ocrResult.text)
-      setQuestions(result)
+      const result = await generateExamQuestions(activeText, {
+        count: questionCount,
+        difficulty,
+        types: selectedTypes,
+      })
+      setQuestions(result.questions)
+      setModelUsed(result.model)
+      setGenerationSource(result.source)
+      setPaperLang('ta')
+      setViewMode('paper')
+      setQuizAnswers({})
+      setQuizSubmitted(false)
       setActiveStep('questions')
     })
   }
 
-  const downloadPdf = () => {
-    const content = questions.map((q, i) => `${i+1}. ${q.question}`).join('\n\n')
-    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' })
+  const handleCleanText = async () => {
+    if (!activeText.trim() || isCleaning) return
+    setIsCleaning(true)
+    try {
+      const cleaned = await cleanTamilTextApi(activeText)
+      setEditableText(cleaned)
+    } catch {
+      alert(
+        uiLang === 'ta'
+          ? 'தற்போது AI உரை சரிசெய்யும் சேவை கிடைக்கவில்லை.'
+          : 'AI text cleanup service is currently unavailable.'
+      )
+    } finally {
+      setIsCleaning(false)
+    }
+  }
+
+  const handleTranslateSourceText = async (targetLang: 'en' | 'ta') => {
+    if (!activeText.trim() || isTranslating) return
+    setIsTranslating(true)
+    try {
+      const translated = await translateTextApi(activeText, targetLang)
+      setEditableText(translated)
+    } catch {
+      alert(
+        uiLang === 'ta'
+          ? 'தற்போது மொழிபெயர்ப்பு சேவை கிடைக்கவில்லை. சிறிது நேரத்தில் முயற்சிக்கவும்.'
+          : 'Translation service is currently unavailable. Please try again shortly.'
+      )
+    } finally {
+      setIsTranslating(false)
+    }
+  }
+
+  const handleTranslatePaper = async () => {
+    if (!questions.length || isTranslating) return
+    const targetLang = paperLang === 'ta' ? 'en' : 'ta'
+    setIsTranslating(true)
+    try {
+      const translated = await translateQuestionsApi(questions, targetLang)
+      setQuestions(translated)
+      setPaperLang(targetLang)
+    } catch {
+      alert(
+        uiLang === 'ta'
+          ? 'தற்போது மொழிபெயர்ப்பு சேவை கிடைக்கவில்லை. சிறிது நேரத்தில் முயற்சிக்கவும்.'
+          : 'Translation service is currently unavailable. Please try again shortly.'
+      )
+    } finally {
+      setIsTranslating(false)
+    }
+  }
+
+  const formatQuestionsForExport = (includeAnswers: boolean) => {
+    const titleLine = examTitle || (paperLang === 'ta' ? 'தமிழ் தேர்வு வினாத்தாள்' : 'Tamil Exam Paper')
+    const metaParts = [institution, examDuration ? `Time: ${examDuration}` : ''].filter(Boolean).join(' | ')
+    const header = `${titleLine}\n${metaParts ? metaParts + '\n' : ''}${t.totalMarks}: ${questions.reduce((s, q) => s + q.marks, 0)}\n${'='.repeat(50)}\n\n`
+
+    const body = questions
+      .map((q, i) => {
+        const typeLabel =
+          q.type === 'mcq' ? 'MCQ' : q.type === 'essay' ? t.typeEssay : t.typeShort
+        let block = `${i + 1}. ${q.question} [${typeLabel} - ${q.marks}]`
+        if (q.options?.length) {
+          block += '\n' + q.options.map((opt) => `   ${opt}`).join('\n')
+        }
+        if (includeAnswers && q.answer) {
+          block += `\n   ✔ ${t.answerLabel}: ${q.answer}`
+          if (q.explanation) {
+            block += `\n   ℹ ${t.explanationLabel}: ${q.explanation}`
+          }
+        }
+        return block
+      })
+      .join('\n\n')
+
+    return header + body
+  }
+
+  const downloadFile = (ext: 'txt' | 'json') => {
+    const content =
+      ext === 'json'
+        ? JSON.stringify({ examTitle, institution, examDuration, questions }, null, 2)
+        : formatQuestionsForExport(showAnswers)
+    const mime = ext === 'json' ? 'application/json;charset=utf-8' : 'text/plain;charset=utf-8'
+    const blob = new Blob([content], { type: mime })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = 'tamil-exam-questions.txt'
+    a.download = `tamil-exam-paper.${ext}`
     document.body.appendChild(a)
     a.click()
     document.body.removeChild(a)
     URL.revokeObjectURL(url)
   }
 
-  const reset = () => {
-    setActiveStep('upload')
-    setQuestions([])
-    if (setOcrResult) setOcrResult(null)
-    if (setError) setError(null)
+  const copyAll = async () => {
+    await navigator.clipboard.writeText(formatQuestionsForExport(showAnswers))
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2000)
   }
 
+  const resetAll = () => {
+    setActiveStep('upload')
+    setQuestions([])
+    setEditableText('')
+    setModelUsed('')
+    setGenerationSource('')
+    setOcrResult(null)
+    setError(null)
+    setEditingIndex(null)
+    setQuizAnswers({})
+    setQuizSubmitted(false)
+  }
+
+  const startEdit = (idx: number) => {
+    setEditingIndex(idx)
+    setEditDraft({
+      ...questions[idx],
+      options: questions[idx].options ? [...questions[idx].options] : undefined,
+    })
+  }
+
+  const saveEdit = () => {
+    if (editingIndex === null || !editDraft) return
+    setQuestions((prev) => prev.map((q, i) => (i === editingIndex ? editDraft : q)))
+    setEditingIndex(null)
+    setEditDraft(null)
+  }
+
+  const deleteQuestion = (idx: number) => {
+    setQuestions((prev) => prev.filter((_, i) => i !== idx))
+  }
+
+  const totalMarks = questions.reduce((sum, q) => sum + q.marks, 0)
+  const mcqQuestions = questions.filter((q) => q.type === 'mcq')
+  const quizScore = mcqQuestions.reduce((score, q) => {
+    const qIdx = questions.indexOf(q)
+    return quizAnswers[qIdx] === q.answer ? score + q.marks : score
+  }, 0)
+  const quizMaxMcqMarks = mcqQuestions.reduce((s, q) => s + q.marks, 0)
+
   return (
-    <main className="min-h-screen flex flex-col items-center justify-center p-4 md:p-8">
-      <div className="max-w-6xl w-full space-y-8">
-        {/* Header */}
-        <div className="text-center">
-          <h1 className="text-4xl md:text-5xl font-bold bg-gradient-to-r from-purple-600 via-indigo-600 to-blue-600 bg-clip-text text-transparent mb-4">
-            தமிழ் தேர்வு கேள்வி உருவாக்கி
+    <main className="min-h-screen bg-[#050505] bg-grid-mono text-white selection:bg-white selection:text-black">
+      {/* Top Monochrome Navbar */}
+      <nav className="sticky top-0 z-30 border-b border-white/10 bg-[#050505]/85 backdrop-blur-xl no-print">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-white text-black flex items-center justify-center font-black text-base tracking-tighter">
+              த
+            </div>
+            <div>
+              <p className="text-sm font-bold tracking-tight text-white leading-none">{t.brand}</p>
+              <p className="text-[11px] text-zinc-400 mt-0.5">{t.brandSub}</p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={toggleUiLang}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-white/15 bg-white text-black hover:bg-zinc-200 text-xs font-semibold transition-colors"
+              title="Switch Language / மொழி மாற்று"
+            >
+              <Languages className="w-3.5 h-3.5" />
+              <span>{uiLang === 'ta' ? 'English' : 'தமிழ்'}</span>
+            </button>
+          </div>
+        </div>
+      </nav>
+
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-10">
+        {/* Hero */}
+        <header className="text-center space-y-4 no-print">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-white/15 bg-white/[0.04] text-zinc-300 text-xs font-medium tracking-wide">
+            <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+            <span>{t.badge}</span>
+          </div>
+          <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-white">
+            {t.heroTitle}
           </h1>
-          <p className="text-lg md:text-xl text-gray-600 max-w-2xl mx-auto leading-relaxed">
-            PDF பாடப்புத்தகங்களிலிருந்து AI மூலம் தானியங்கி MCQ, குறுகிய பதில் கேள்விகள்
+          <p className="text-sm sm:text-base text-zinc-400 max-w-2xl mx-auto leading-relaxed">
+            {t.heroDesc}
           </p>
+        </header>
+
+        {/* Minimal Monochrome Stepper */}
+        <div className="flex items-center justify-center no-print">
+          <ol className="inline-flex flex-wrap items-center gap-2 p-1.5 rounded-2xl border border-white/10 bg-[#0d0d0d]">
+            {[
+              { id: 'upload', label: t.stepUpload },
+              { id: 'review', label: t.stepReview },
+              { id: 'questions', label: t.stepQuestions },
+            ].map((step, idx) => {
+              const isActive = currentStep === step.id
+              const isDone =
+                (currentStep === 'review' && idx === 0) ||
+                (currentStep === 'questions' && idx < 2)
+              return (
+                <li
+                  key={step.id}
+                  className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold tracking-wide transition-all ${
+                    isActive
+                      ? 'bg-white text-black shadow-sm'
+                      : isDone
+                        ? 'bg-white/10 text-white'
+                        : 'text-zinc-500'
+                  }`}
+                >
+                  {isDone && <CheckCircle2 className="w-3.5 h-3.5" />}
+                  <span>{step.label}</span>
+                </li>
+              )
+            })}
+          </ol>
         </div>
 
-        {/* Steps */}
-        {activeStep === 'upload' && (
-          <div className="bg-white/80 backdrop-blur-xl rounded-3xl p-8 md:p-12 shadow-2xl border border-white/50 max-w-2xl mx-auto">
-            <div 
-              {...getRootProps()}
-              className={`border-4 border-dashed rounded-2xl p-12 md:p-16 text-center transition-all duration-500 cursor-pointer group hover:shadow-2xl ${
-                isDragActive 
-                  ? 'border-indigo-400 bg-indigo-50 shadow-2xl scale-[1.02]' 
-                  : 'border-gray-300 hover:border-indigo-400 hover:bg-indigo-50'
-              } ${loading ? 'opacity-50 pointer-events-none' : ''}`}
-            >
-              <input {...getInputProps()} />
-              {loading ? (
-                <div className="space-y-6">
-                  <Loader2 className="w-20 h-20 mx-auto animate-spin text-indigo-600" />
-                  <div className="flex items-center justify-center space-x-2 mb-4">
-                    <div className="w-3 h-3 bg-indigo-400 rounded-full animate-bounce" style={{animationDelay: '0s'}} />
-                    <div className="w-3 h-3 bg-indigo-400 rounded-full animate-bounce" style={{animationDelay: '0.2s'}} />
-                    <div className="w-3 h-3 bg-indigo-400 rounded-full animate-bounce" style={{animationDelay: '0.4s'}} />
-                  </div>
-                  <p className="text-2xl font-bold text-gray-900">PDF டெக்ஸ்ட் பிரித்தெடுக்கப்படுகிறது... {Math.round(progress)}%</p>
-                </div>
-              ) : error ? (
-                <div className="space-y-6">
-                  <FileText className="w-24 h-24 mx-auto text-red-500" />
+        {/* STEP 1: Upload */}
+        {currentStep === 'upload' && (
+          <section className="max-w-2xl mx-auto space-y-4 no-print">
+            <div className="bg-[#0c0c0c] rounded-3xl p-6 sm:p-10 border border-white/10 shadow-2xl">
+              <div
+                {...getRootProps()}
+                className={`border border-dashed rounded-2xl p-8 sm:p-14 text-center transition-all cursor-pointer ${
+                  isDragActive
+                    ? 'border-white bg-white/[0.06]'
+                    : 'border-white/20 hover:border-white/50 hover:bg-white/[0.02]'
+                } ${loading ? 'opacity-60 pointer-events-none' : ''}`}
+              >
+                <input {...getInputProps()} />
+                {loading ? (
                   <div className="space-y-4">
-                    <p className="text-2xl font-bold text-red-600">{error}</p>
-                    <button 
-                      onClick={() => window.location.reload()}
-                      className="w-full bg-red-600 text-white py-4 px-8 rounded-2xl font-bold hover:bg-red-700 transition-all"
+                    <Loader2 className="w-12 h-12 mx-auto animate-spin text-white" />
+                    <div className="space-y-1">
+                      <p className="text-base font-semibold text-white">
+                        {statusMessage || 'Processing PDF...'}
+                      </p>
+                      <p className="text-xs font-mono text-zinc-400">{Math.round(progress)}%</p>
+                    </div>
+                    <div className="w-full max-w-xs mx-auto bg-white/10 rounded-full h-1.5 overflow-hidden">
+                      <div
+                        className="bg-white h-full transition-all duration-300"
+                        style={{ width: `${Math.min(progress, 100)}%` }}
+                      />
+                    </div>
+                  </div>
+                ) : error ? (
+                  <div className="space-y-4">
+                    <AlertCircle className="w-12 h-12 mx-auto text-white" />
+                    <p className="text-sm font-medium text-zinc-200">{error}</p>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setError(null)
+                      }}
+                      className="inline-flex items-center gap-2 bg-white text-black px-5 py-2.5 rounded-xl text-xs font-bold hover:bg-zinc-200 transition-colors"
                     >
-                      மீண்டும் முயற்சிக்கவும்
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      {t.retry}
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    <div className="w-14 h-14 mx-auto rounded-2xl border border-white/15 bg-white/[0.04] text-white flex items-center justify-center">
+                      <FileText className="w-7 h-7" />
+                    </div>
+                    <div className="space-y-1.5">
+                      <h2 className="text-lg sm:text-xl font-bold text-white">{t.dropTitle}</h2>
+                      <p className="text-xs sm:text-sm text-zinc-400">{t.dropSub}</p>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="mt-6 pt-5 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-3">
+                <span className="text-xs text-zinc-400">{t.orPasteText}</span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleOpenManualText}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-semibold text-white transition-colors"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    {t.pasteBtn}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={loadDemoText}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white text-black hover:bg-zinc-200 text-xs font-semibold transition-colors"
+                  >
+                    <BookOpen className="w-3.5 h-3.5" />
+                    {t.loadDemo}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* STEP 2: Review & Configure */}
+        {currentStep === 'review' && ocrResult && (
+          <section className="space-y-6 no-print">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="bg-[#0c0c0c] rounded-2xl p-4 border border-white/10 flex items-center gap-3">
+                <CheckCircle2 className="w-6 h-6 text-white flex-shrink-0" />
+                <div>
+                  <p className="text-[11px] uppercase tracking-wider text-zinc-500">
+                    {t.methodLabel}
+                  </p>
+                  <p className="text-sm font-bold text-white">
+                    {ocrResult.method === 'tesseract-ocr'
+                      ? t.methodOcr
+                      : ocrResult.method === 'demo'
+                        ? t.methodDemo
+                        : t.methodPdf}
+                  </p>
+                </div>
+              </div>
+              <div className="bg-[#0c0c0c] rounded-2xl p-4 border border-white/10">
+                <p className="text-[11px] uppercase tracking-wider text-zinc-500">
+                  {t.accuracy} / {t.pages}
+                </p>
+                <p className="text-sm font-bold text-white mt-0.5">
+                  {ocrResult.confidence.toFixed(1)}% • {ocrResult.pages}
+                </p>
+              </div>
+              <div className="bg-[#0c0c0c] rounded-2xl p-4 border border-white/10">
+                <p className="text-[11px] uppercase tracking-wider text-zinc-500">
+                  {t.characters}
+                </p>
+                <p className="text-sm font-bold text-white mt-0.5">
+                  {activeText.length.toLocaleString()}
+                </p>
+              </div>
+            </div>
+
+            <div className="grid lg:grid-cols-3 gap-6">
+              {/* Editable Source Text */}
+              <div className="lg:col-span-2 bg-[#0c0c0c] rounded-3xl p-6 border border-white/10 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-base font-bold text-white">{t.extractedTextTitle}</h2>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={isCleaning || !activeText.trim()}
+                      onClick={handleCleanText}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-black hover:bg-zinc-200 text-xs font-semibold disabled:opacity-40"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      {isCleaning ? t.cleaningText : t.cleanTextBtn}
+                    </button>
+                    {canRescanOcr && (
+                      <button
+                        type="button"
+                        disabled={loading}
+                        onClick={rescanWithOcr}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-medium text-zinc-200 disabled:opacity-40"
+                      >
+                        <FileText className="w-3.5 h-3.5" />
+                        {t.rescanOcrBtn}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={isTranslating || !activeText.trim()}
+                      onClick={() => handleTranslateSourceText(uiLang === 'ta' ? 'en' : 'ta')}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-medium text-zinc-200 disabled:opacity-40"
+                    >
+                      <Languages className="w-3.5 h-3.5" />
+                      {isTranslating
+                        ? t.translating
+                        : uiLang === 'ta'
+                          ? t.translateTextEn
+                          : t.translateTextTa}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={resetAll}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-white/10 text-xs font-medium text-zinc-400 hover:text-white"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      {t.changePdf}
                     </button>
                   </div>
                 </div>
-              ) : (
-                <>
-                  <FileText className="w-28 h-28 mx-auto mb-8 text-gray-400 group-hover:text-indigo-500 transition-all duration-300" />
-                  <h3 className="text-3xl md:text-4xl font-bold text-gray-900 mb-4 group-hover:text-indigo-900 transition-all">
-                    PDF பதிவேற்றவும்
-                  </h3>
-                  <p className="text-xl md:text-2xl text-gray-500 mb-12">எந்த தமிழ் பாடப்புத்தகமும் இங்கே இழுக்கவும்</p>
-                </>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* OCR Success */}
-        {ocrResult && !loading && activeStep === 'upload' && (
-          <div className="max-w-5xl mx-auto space-y-8 animate-in fade-in duration-700">
-            <div className="bg-gradient-to-r from-emerald-500 to-green-600 text-white p-10 md:p-12 rounded-3xl text-center shadow-2xl">
-              <CheckCircle className="w-24 h-24 mx-auto mb-6 animate-pulse" />
-              <h3 className="text-3xl md:text-4xl font-bold mb-4">✅ டெக்ஸ்ட் பிரித்தெடுக்கப்பட்டது!</h3>
-              <div className="grid md:grid-cols-3 gap-4 text-xl mb-8">
-                <div>துல்லியம்: <span className="font-bold text-2xl">{(ocrResult.confidence || 92.5).toFixed(1)}%</span></div>
-                <div>எழுத்துக்கள்: <span className="font-bold text-2xl">{ocrResult.text.length}</span></div>
-                <div>பக்கங்கள்: <span className="font-bold text-2xl">{ocrResult.pages}</span></div>
+                <textarea
+                  value={editableText || ocrResult.text}
+                  onChange={(e) => setEditableText(e.target.value)}
+                  rows={14}
+                  className="w-full rounded-2xl border border-white/10 bg-[#050505] p-4 text-sm text-zinc-100 leading-relaxed focus:outline-none focus:border-white/40 placeholder:text-zinc-600"
+                  placeholder="தமிழ் பாடப்பகுதியை இங்கே ஒட்டவும்..."
+                />
               </div>
-            </div>
-            
-            <div className="bg-gradient-to-r from-gray-50 to-gray-100 rounded-3xl p-8 md:p-12 border-4 border-white/50 shadow-xl">
-              <h4 className="text-2xl font-bold text-gray-900 mb-6">📄 பிரித்தெடுக்கப்பட்ட உரை:</h4>
-              <div className="max-h-80 md:max-h-96 overflow-y-auto bg-white p-8 rounded-2xl border font-mono text-lg leading-relaxed shadow-inner">
-                {ocrResult.text.substring(0, 1000)}...
-              </div>
-            </div>
-            
-            <button 
-              onClick={generateQuestions}
-              disabled={isGenerating}
-              className="w-full max-w-2xl mx-auto block bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 text-white py-8 px-12 rounded-3xl font-bold text-2xl shadow-2xl hover:shadow-3xl hover:scale-[1.03] transition-all duration-300 disabled:opacity-50"
-            >
-              {isGenerating ? (
-                <>
-                  <Loader2 className="w-8 h-8 mr-4 inline animate-spin" />
-                  <span>AI கேள்விகள் உருவாக்கப்படுகிறது... (3 வினாடிகள்)</span>
-                </>
-              ) : (
-                '✨ AI கேள்விகள் உருவாக்கவும்'
-              )}
-            </button>
-          </div>
-        )}
 
-        {/* Questions */}
-        {activeStep === 'questions' && questions.length > 0 && (
-          <div className="max-w-5xl mx-auto space-y-10">
-            <div className="bg-gradient-to-r from-emerald-500 via-green-500 to-emerald-600 text-white p-12 rounded-3xl text-center shadow-2xl">
-              <CheckCircle className="w-28 h-28 mx-auto mb-8 animate-bounce" />
-              <h2 className="text-4xl md:text-5xl font-bold mb-6">🎉 கேள்விகள் தயார்!</h2>
-              <p className="text-2xl">மொத்தம் <span className="font-black text-3xl">{questions.length}</span> கேள்விகள் 
-                <span className="font-black text-yellow-300 ml-2">
-                  {questions.reduce((sum, q) => sum + q.marks, 0)} மதிப்பு
-                </span>
-              </p>
-            </div>
+              {/* Exam Settings */}
+              <div className="bg-[#0c0c0c] rounded-3xl p-6 border border-white/10 space-y-5">
+                <div className="flex items-center gap-2 font-bold text-white text-base">
+                  <SlidersHorizontal className="w-4 h-4" />
+                  <h2>{t.examSettings}</h2>
+                </div>
 
-            <div className="grid md:grid-cols-2 gap-8">
-              {questions.map((question, index) => (
-                <div key={index} className="bg-white/70 backdrop-blur-xl rounded-3xl p-10 shadow-2xl border border-white/50 hover:shadow-3xl hover:-translate-y-2 transition-all group">
-                  <div className="flex items-start space-x-4 mb-6">
-                    <span className="w-14 h-14 bg-gradient-to-br from-indigo-500 to-purple-600 text-white rounded-2xl flex items-center justify-center font-black text-xl flex-shrink-0 shadow-lg">
-                      {index + 1}
-                    </span>
-                    <div className="flex-1">
-                      <h4 className="text-xl font-bold text-gray-900 leading-tight mb-3 group-hover:text-indigo-900">
-                        {question.question}
-                      </h4>
-                      <div className="flex gap-3 text-sm text-gray-600">
-                        <span className="px-3 py-1 bg-indigo-100 text-indigo-800 rounded-full font-semibold">
-                          {question.type === 'mcq' ? 'MCQ' : 'குறுகிய'}
-                        </span>
-                        <span className="px-3 py-1 bg-emerald-100 text-emerald-800 rounded-full font-bold">
-                          {question.marks} மதிப்பு
-                        </span>
-                      </div>
-                    </div>
+                <div className="space-y-2">
+                  <div className="flex justify-between text-xs text-zinc-400">
+                    <span>{t.questionCount}</span>
+                    <span className="font-mono font-bold text-white">{questionCount}</span>
                   </div>
-                  
-                  {question.options && (
-                    <div className="space-y-2 mb-6 ml-2">
-                      {question.options.map((option, i) => {
-                        const isCorrect = question.answer && option.includes(question.answer)
-                        return (
-                          <div key={i} className={`flex items-center space-x-3 p-3 rounded-xl cursor-pointer transition-all ${
-                            isCorrect 
-                              ? 'bg-emerald-50 border-2 border-emerald-200' 
-                              : 'hover:bg-gray-50'
-                          }`}>
-                            <span className={`w-6 h-6 rounded-full border-2 flex items-center justify-center text-xs font-bold flex-shrink-0 ${
-                              isCorrect
-                                ? 'bg-emerald-500 text-white border-emerald-500 shadow-sm' 
-                                : 'border-gray-300 text-gray-500 hover:border-indigo-400 hover:text-indigo-700'
-                            }`}>
-                              {isCorrect ? '✓' : String.fromCharCode(97 + i)}
-                            </span>
-                            <span className="text-base">{option}</span>
-                          </div>
-                        )
-                      })}
-                    </div>
+                  <input
+                    type="range"
+                    min={3}
+                    max={15}
+                    value={questionCount}
+                    onChange={(e) => setQuestionCount(Number(e.target.value))}
+                    className="w-full accent-white"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-xs text-zinc-400 block">{t.difficulty}</label>
+                  <div className="grid grid-cols-3 gap-2">
+                    {[
+                      { id: 'easy', label: t.diffEasy },
+                      { id: 'medium', label: t.diffMedium },
+                      { id: 'hard', label: t.diffHard },
+                    ].map((d) => (
+                      <button
+                        key={d.id}
+                        type="button"
+                        onClick={() => setDifficulty(d.id as 'easy' | 'medium' | 'hard')}
+                        className={`py-2 px-2 rounded-xl text-xs font-semibold border transition-all ${
+                          difficulty === d.id
+                            ? 'bg-white text-black border-white'
+                            : 'bg-white/[0.03] text-zinc-400 border-white/10 hover:text-white'
+                        }`}
+                      >
+                        {d.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-xs text-zinc-400 block">{t.questionTypes}</label>
+                  <div className="flex flex-wrap gap-2">
+                    {[
+                      { id: 'mcq', label: t.typeMcq },
+                      { id: 'short', label: t.typeShort },
+                      { id: 'essay', label: t.typeEssay },
+                    ].map((typeItem) => {
+                      const active = selectedTypes.includes(typeItem.id as 'mcq' | 'short' | 'essay')
+                      return (
+                        <button
+                          key={typeItem.id}
+                          type="button"
+                          onClick={() => toggleType(typeItem.id as 'mcq' | 'short' | 'essay')}
+                          className={`py-1.5 px-3 rounded-xl text-xs font-semibold border transition-all ${
+                            active
+                              ? 'bg-white text-black border-white'
+                              : 'bg-white/[0.03] text-zinc-400 border-white/10 hover:text-white'
+                          }`}
+                        >
+                          {typeItem.label}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+
+                {/* Printable Header Fields */}
+                <div className="pt-3 border-t border-white/10 space-y-2.5">
+                  <label className="text-xs text-zinc-400 block">{t.examMetaTitle}</label>
+                  <input
+                    type="text"
+                    value={institution}
+                    onChange={(e) => setInstitution(e.target.value)}
+                    placeholder={t.institutionPlaceholder}
+                    className="w-full rounded-xl border border-white/10 bg-[#050505] px-3 py-2 text-xs text-white placeholder:text-zinc-600 focus:outline-none focus:border-white/40"
+                  />
+                  <input
+                    type="text"
+                    value={examTitle}
+                    onChange={(e) => setExamTitle(e.target.value)}
+                    placeholder={t.examTitlePlaceholder}
+                    className="w-full rounded-xl border border-white/10 bg-[#050505] px-3 py-2 text-xs text-white placeholder:text-zinc-600 focus:outline-none focus:border-white/40"
+                  />
+                  <input
+                    type="text"
+                    value={examDuration}
+                    onChange={(e) => setExamDuration(e.target.value)}
+                    placeholder={t.durationPlaceholder}
+                    className="w-full rounded-xl border border-white/10 bg-[#050505] px-3 py-2 text-xs text-white placeholder:text-zinc-600 focus:outline-none focus:border-white/40"
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleGenerate}
+                  disabled={isGenerating || activeText.trim().length < 20}
+                  className="w-full bg-white text-black py-3.5 px-6 rounded-2xl font-bold text-sm hover:bg-zinc-200 transition-all disabled:opacity-40 flex items-center justify-center gap-2"
+                >
+                  {isGenerating ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>{t.generatingBtn}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="w-4 h-4" />
+                      <span>{t.generateBtn}</span>
+                    </>
                   )}
-                  
-                  {question.answer && (
-                    <details className="mt-6">
-                      <summary className="cursor-pointer font-semibold text-lg text-indigo-700 hover:text-indigo-800 py-2 flex items-center gap-2 group/summary">
-                        📘 பதில் காண்பிக்க
-                      </summary>
-                      <div className="mt-4 pt-4 border-t border-indigo-100 bg-indigo-50 rounded-xl p-4">
-                        <div className="bg-emerald-100 p-3 rounded-lg border-l-4 border-emerald-400">
-                          <p className="font-semibold text-emerald-900">{question.answer}</p>
-                          {question.explanation && (
-                            <p className="text-sm text-emerald-800 mt-1">{question.explanation}</p>
-                          )}
+                </button>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* STEP 3: Generated Exam Paper & Quiz Mode */}
+        {currentStep === 'questions' && questions.length > 0 && (
+          <section className="space-y-6">
+            {/* Print-Only Formal Exam Header */}
+            <div className="hidden print-only border-b-2 border-black pb-4 mb-6 text-black">
+              {institution && (
+                <p className="text-sm font-semibold text-center uppercase tracking-wider">
+                  {institution}
+                </p>
+              )}
+              <h2 className="text-2xl font-bold text-center mt-1">
+                {examTitle || (paperLang === 'ta' ? 'தமிழ் தேர்வு வினாத்தாள்' : 'Tamil Examination Paper')}
+              </h2>
+              <div className="flex justify-between text-xs mt-3 font-medium">
+                <span>
+                  {examDuration ? `${examDuration} • ` : ''}
+                  {questions.length} {t.questionsReady}
+                </span>
+                <span>
+                  {t.totalMarks}: {totalMarks}
+                </span>
+              </div>
+            </div>
+
+            {/* Control Toolbar */}
+            <div className="bg-[#0c0c0c] rounded-3xl p-4 sm:p-5 border border-white/10 flex flex-col lg:flex-row lg:items-center justify-between gap-4 no-print">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-white text-black">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  {questions.length} {t.questionsReady}
+                </span>
+                <span className="px-3 py-1 rounded-full text-xs font-semibold border border-white/15 text-zinc-200">
+                  {t.totalMarks}: {totalMarks}
+                </span>
+                {modelUsed && (
+                  <span className="px-3 py-1 rounded-full text-xs font-mono border border-white/10 text-zinc-400">
+                    {generationSource === 'modal-ollama'
+                      ? `Modal • ${modelUsed}`
+                      : generationSource === 'gemini'
+                        ? 'Gemini 2.5 Flash'
+                        : 'Local Tamil NLP'}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {/* Mode Toggle: Paper vs Interactive Quiz */}
+                <div className="inline-flex rounded-xl border border-white/15 p-0.5 bg-[#050505]">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('paper')}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                      viewMode === 'paper' ? 'bg-white text-black' : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    <FileCheck2 className="w-3.5 h-3.5" />
+                    {t.modePaper}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('quiz')}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                      viewMode === 'quiz' ? 'bg-white text-black' : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    <GraduationCap className="w-3.5 h-3.5" />
+                    {t.modeQuiz}
+                  </button>
+                </div>
+
+                {viewMode === 'paper' && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAnswers((v) => !v)}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-semibold text-zinc-200"
+                  >
+                    {showAnswers ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                    <span>{showAnswers ? t.hideAnswers : t.showAnswers}</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  disabled={isTranslating}
+                  onClick={handleTranslatePaper}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-semibold text-zinc-200 disabled:opacity-40"
+                >
+                  <Languages className="w-3.5 h-3.5" />
+                  <span>
+                    {isTranslating
+                      ? t.translating
+                      : paperLang === 'ta'
+                        ? t.translatePaperEn
+                        : t.translatePaperTa}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={copyAll}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-semibold text-zinc-200"
+                >
+                  {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copied ? t.copied : t.copy}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => downloadFile('txt')}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-semibold text-zinc-200"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>TXT</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => downloadFile('json')}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-semibold text-zinc-200"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>JSON</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white text-black hover:bg-zinc-200 text-xs font-bold"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>{t.printPdf}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={resetAll}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-white/10 text-xs font-semibold text-zinc-400 hover:text-white"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>{t.newExam}</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Quiz Score Banner */}
+            {viewMode === 'quiz' && quizSubmitted && (
+              <div className="bg-[#0c0c0c] border border-white/25 rounded-3xl p-6 flex flex-col sm:flex-row items-center justify-between gap-4 no-print">
+                <div>
+                  <p className="text-xs uppercase tracking-widest text-zinc-400">{t.quizScore}</p>
+                  <p className="text-3xl font-black text-white mt-1">
+                    {quizScore} / {quizMaxMcqMarks}{' '}
+                    <span className="text-base font-medium text-zinc-400">
+                      ({quizMaxMcqMarks ? Math.round((quizScore / quizMaxMcqMarks) * 100) : 0}%)
+                    </span>
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuizAnswers({})
+                    setQuizSubmitted(false)
+                  }}
+                  className="px-5 py-2.5 rounded-xl bg-white text-black text-xs font-bold hover:bg-zinc-200"
+                >
+                  {t.resetQuiz}
+                </button>
+              </div>
+            )}
+
+            {/* Questions Grid */}
+            <div className="grid md:grid-cols-2 gap-5">
+              {questions.map((q, index) => {
+                const isEditing = editingIndex === index && editDraft
+
+                return (
+                  <article
+                    key={index}
+                    className="bg-[#0c0c0c] rounded-3xl p-6 border border-white/10 space-y-4 print-card"
+                  >
+                    {isEditing ? (
+                      <div className="space-y-3 no-print">
+                        <textarea
+                          value={editDraft.question}
+                          onChange={(e) =>
+                            setEditDraft({ ...editDraft, question: e.target.value })
+                          }
+                          rows={2}
+                          className="w-full rounded-xl border border-white/20 bg-[#050505] p-3 text-sm text-white"
+                        />
+                        {editDraft.options?.map((opt, oIdx) => (
+                          <input
+                            key={oIdx}
+                            type="text"
+                            value={opt}
+                            onChange={(e) => {
+                              const nextOpts = [...(editDraft.options || [])]
+                              nextOpts[oIdx] = e.target.value
+                              setEditDraft({ ...editDraft, options: nextOpts })
+                            }}
+                            className="w-full rounded-xl border border-white/15 bg-[#050505] px-3 py-2 text-xs text-white"
+                          />
+                        ))}
+                        <input
+                          type="text"
+                          value={editDraft.answer || ''}
+                          onChange={(e) =>
+                            setEditDraft({ ...editDraft, answer: e.target.value })
+                          }
+                          placeholder={t.answerLabel}
+                          className="w-full rounded-xl border border-white/15 bg-[#050505] px-3 py-2 text-xs text-white"
+                        />
+                        <div className="flex justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setEditingIndex(null)}
+                            className="px-3 py-1.5 rounded-lg border border-white/15 text-xs text-zinc-400"
+                          >
+                            {t.close}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={saveEdit}
+                            className="px-3 py-1.5 rounded-lg bg-white text-black text-xs font-bold"
+                          >
+                            {t.saveEdit}
+                          </button>
                         </div>
                       </div>
-                    </details>
-                  )}
-                </div>
-              ))}
+                    ) : (
+                      <>
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex items-start gap-3">
+                            <span className="w-8 h-8 rounded-lg bg-white text-black flex items-center justify-center font-bold text-xs flex-shrink-0">
+                              {String(index + 1).padStart(2, '0')}
+                            </span>
+                            <div className="space-y-2">
+                              <h3 className="text-base font-bold text-white leading-snug">
+                                {q.question}
+                              </h3>
+                              <div className="flex items-center gap-2 text-[11px]">
+                                <span className="px-2 py-0.5 rounded-md border border-white/15 text-zinc-300 font-medium">
+                                  {q.type === 'mcq'
+                                    ? t.typeMcq
+                                    : q.type === 'essay'
+                                      ? t.typeEssay
+                                      : t.typeShort}
+                                </span>
+                                <span className="px-2 py-0.5 rounded-md bg-white/10 text-white font-semibold">
+                                  {q.marks} {q.marks === 1 ? t.markLabel : t.marksLabel}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+
+                          {viewMode === 'paper' && (
+                            <div className="flex items-center gap-1 no-print">
+                              <button
+                                type="button"
+                                onClick={() => startEdit(index)}
+                                title={t.editQuestion}
+                                className="p-1.5 rounded-lg text-zinc-500 hover:text-white hover:bg-white/10"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => deleteQuestion(index)}
+                                title={t.deleteQuestion}
+                                className="p-1.5 rounded-lg text-zinc-500 hover:text-white hover:bg-white/10"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+
+                        {q.options && q.options.length > 0 && (
+                          <div className="space-y-2">
+                            {q.options.map((option, i) => {
+                              const isSelected = quizAnswers[index] === option
+                              const isCorrectOpt = q.answer === option
+                              const showPaperCorrect = viewMode === 'paper' && showAnswers && isCorrectOpt
+
+                              let optionClass =
+                                'border-white/10 bg-[#070707] text-zinc-300 hover:border-white/30'
+                              if (showPaperCorrect) {
+                                optionClass = 'border-white bg-white text-black font-semibold'
+                              } else if (viewMode === 'quiz') {
+                                if (quizSubmitted) {
+                                  if (isCorrectOpt) {
+                                    optionClass = 'border-white bg-white text-black font-semibold'
+                                  } else if (isSelected && !isCorrectOpt) {
+                                    optionClass =
+                                      'border-zinc-500 bg-zinc-900 text-zinc-400 line-through'
+                                  }
+                                } else if (isSelected) {
+                                  optionClass = 'border-white bg-white/15 text-white font-semibold'
+                                }
+                              }
+
+                              return (
+                                <button
+                                  key={i}
+                                  type="button"
+                                  disabled={viewMode === 'paper' || quizSubmitted}
+                                  onClick={() =>
+                                    setQuizAnswers((prev) => ({ ...prev, [index]: option }))
+                                  }
+                                  className={`w-full text-left flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border text-sm transition-all ${optionClass}`}
+                                >
+                                  <span>{option}</span>
+                                  {viewMode === 'quiz' && quizSubmitted && isCorrectOpt && (
+                                    <Check className="w-4 h-4 flex-shrink-0" />
+                                  )}
+                                </button>
+                              )
+                            })}
+                          </div>
+                        )}
+
+                        {viewMode === 'quiz' && q.type !== 'mcq' && (
+                          <textarea
+                            rows={2}
+                            disabled={quizSubmitted}
+                            value={quizAnswers[index] || ''}
+                            onChange={(e) =>
+                              setQuizAnswers((prev) => ({ ...prev, [index]: e.target.value }))
+                            }
+                            placeholder={t.shortAnswerPlaceholder}
+                            className="w-full rounded-xl border border-white/10 bg-[#050505] p-3 text-xs text-white placeholder:text-zinc-600 focus:outline-none focus:border-white/40"
+                          />
+                        )}
+
+                        {((viewMode === 'paper' && showAnswers) ||
+                          (viewMode === 'quiz' && quizSubmitted)) &&
+                          q.answer && (
+                            <div className="rounded-2xl border border-white/15 bg-white/[0.03] p-3.5 text-xs space-y-1">
+                              <p className="font-semibold text-white">
+                                ✔ {t.answerLabel}: {q.answer}
+                              </p>
+                              {q.explanation && (
+                                <p className="text-zinc-400 leading-relaxed">
+                                  {t.explanationLabel}: {q.explanation}
+                                </p>
+                              )}
+                            </div>
+                          )}
+                      </>
+                    )}
+                  </article>
+                )
+              })}
             </div>
 
-            <div className="flex flex-col lg:flex-row gap-4 pt-12 border-t-4 border-dashed border-gray-200">
-              <button 
-                onClick={downloadPdf}
-                className="flex-1 bg-gradient-to-r from-emerald-600 to-emerald-700 text-white py-5 px-8 rounded-2xl font-bold text-lg shadow-2xl hover:shadow-3xl hover:scale-[1.02] transition-all flex items-center justify-center gap-3"
-              >
-                <Download className="w-5 h-5" />
-                <span>📥 டவுன்லோட்</span>
-              </button>
-              <button 
-                onClick={() => {
-                  navigator.clipboard.writeText(questions.map((q, i) => `${i+1}. ${q.question}`).join('\n\n'))
-                }}
-                className="px-8 py-5 bg-gradient-to-r from-gray-100 to-gray-200 text-gray-900 rounded-2xl font-bold text-lg hover:shadow-xl hover:bg-gray-300 transition-all border flex items-center justify-center gap-3"
-              >
-                <Copy className="w-5 h-5" />
-                <span>📋 Copy</span>
-              </button>
-              <button 
-                onClick={reset}
-                className="px-8 py-5 bg-gradient-to-r from-red-500 to-red-600 text-white rounded-2xl font-bold text-lg hover:shadow-xl hover:bg-red-700 transition-all flex items-center justify-center gap-3"
-              >
-                <span>🔄 புதிய PDF</span>
-              </button>
-            </div>
-          </div>
+            {viewMode === 'quiz' && !quizSubmitted && (
+              <div className="flex justify-center pt-2 no-print">
+                <button
+                  type="button"
+                  onClick={() => setQuizSubmitted(true)}
+                  className="px-8 py-3.5 rounded-2xl bg-white text-black font-bold text-sm hover:bg-zinc-200 transition-colors"
+                >
+                  {t.submitQuiz}
+                </button>
+              </div>
+            )}
+          </section>
         )}
 
-        <div className="text-center text-sm text-gray-500 mt-16 pb-8">
-          <p>SLIIT இறுதியாண்டு திட்டம் • 2026 • இலவசமாக</p>
-        </div>
+        <footer className="text-center text-xs text-zinc-600 pt-8 pb-4 no-print">
+          <p>{t.footerText}</p>
+        </footer>
       </div>
     </main>
   )

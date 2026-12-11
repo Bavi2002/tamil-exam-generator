@@ -9,3 +9,8 @@ declare module '@tailwindcss/*' {
   const content: string
   export default content
 }
+
+declare module 'pdfjs-dist/webpack' {
+  const pdfjs: Record<string, unknown>
+  export default pdfjs
+}

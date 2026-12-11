@@ -1,4 +1,9 @@
-// src/lib/aiQuestions.ts - NULL-SAFE VERSION
+export interface GenerateOptions {
+  count?: number
+  difficulty?: 'easy' | 'medium' | 'hard'
+  types?: Array<'mcq' | 'short' | 'essay'>
+}
+
 export interface ExamQuestion {
   type: 'mcq' | 'short' | 'essay'
   question: string
@@ -8,154 +13,280 @@ export interface ExamQuestion {
   marks: number
 }
 
-export async function generateExamQuestions(ocrText: string): Promise<ExamQuestion[]> {
-  console.log('📄 Processing:', ocrText.substring(0, 100))
-  
-  return new Promise((resolve) => {
-    setTimeout(() => {
-      const questions = generateUniversalQuestions(ocrText || '')
-      console.log('✅ Generated:', questions.length, 'questions')
-      resolve(questions)
-    }, 2500)
+export interface GenerateResult {
+  questions: ExamQuestion[]
+  source: 'modal-ollama' | 'gemini' | 'local'
+  model: string
+}
+
+export async function generateExamQuestions(
+  ocrText: string,
+  options: GenerateOptions = {}
+): Promise<GenerateResult> {
+  const cleanText = safeString(ocrText)
+
+  try {
+    const res = await fetch('/api/generate-questions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        text: cleanText,
+        count: options.count ?? 6,
+        difficulty: options.difficulty ?? 'medium',
+        types: options.types ?? ['mcq', 'short'],
+      }),
+    })
+
+    if (res.ok) {
+      const data = await res.json()
+      if (Array.isArray(data.questions) && data.questions.length > 0) {
+        return {
+          questions: data.questions,
+          source: data.provider === 'modal-ollama' ? 'modal-ollama' : 'gemini',
+          model: data.model || 'gemma3:12b',
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('API generation unavailable, falling back to local Tamil generator:', err)
+  }
+
+  const localQuestions = generateLocalTamilQuestions(cleanText, options)
+  return {
+    questions: localQuestions,
+    source: 'local',
+    model: 'tamil-nlp-local',
+  }
+}
+
+export async function translateQuestionsApi(
+  questions: ExamQuestion[],
+  targetLang: 'en' | 'ta'
+): Promise<ExamQuestion[]> {
+  const res = await fetch('/api/translate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      items: questions.map((q) => ({
+        question: q.question,
+        options: q.options,
+        answer: q.answer,
+        explanation: q.explanation,
+      })),
+      targetLang,
+    }),
   })
+
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}))
+    throw new Error(data.error || 'Translation failed')
+  }
+
+  const data = await res.json()
+  if (!Array.isArray(data.items)) {
+    throw new Error('Invalid translation response')
+  }
+
+  return questions.map((q, idx) => ({
+    ...q,
+    question: data.items[idx]?.question || q.question,
+    options: data.items[idx]?.options || q.options,
+    answer: data.items[idx]?.answer || q.answer,
+    explanation: data.items[idx]?.explanation || q.explanation,
+  }))
 }
 
-function generateUniversalQuestions(text: string): ExamQuestion[] {
-  const sentences = extractTamilSentences(safeString(text))
-  const keyFacts = identifyKeyFacts(sentences)
-  const questions = createQuestionsFromFacts(keyFacts, sentences)
-  return questions.slice(0, 8)
+export async function translateTextApi(
+  text: string,
+  targetLang: 'en' | 'ta'
+): Promise<string> {
+  const res = await fetch('/api/translate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text, targetLang }),
+  })
+
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}))
+    throw new Error(data.error || 'Translation failed')
+  }
+
+  const data = await res.json()
+  return data.translatedText || text
 }
 
-// ✅ SAFE HELPER - Prevents all undefined errors
-function safeString(value: any): string {
-  return value ? String(value).trim() : ''
+export async function cleanTamilTextApi(text: string): Promise<string> {
+  const res = await fetch('/api/clean-text', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text }),
+  })
+
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}))
+    throw new Error(data.error || 'Cleanup failed')
+  }
+
+  const data = await res.json()
+  return data.cleanedText || text
 }
 
-function safeSlice(str: string, start: number, end?: number): string {
-  return str ? str.slice(start, end) : ''
+function safeString(value: unknown): string {
+  return value ? String(value).replace(/\s+/g, ' ').trim() : ''
+}
+
+function safeTruncate(str: string, maxWords = 10): string {
+  const words = safeString(str).split(' ').filter(Boolean)
+  if (words.length <= maxWords) return words.join(' ')
+  return words.slice(0, maxWords).join(' ') + '...'
 }
 
 function extractTamilSentences(text: string): string[] {
   if (!text) return []
-  
   return text
-    .split(/[\n।?!।ஃப்\s]{2,}/)
-    .map(s => safeString(s))
-    .filter(s => s.length > 20 && s.length < 200)
-    .slice(0, 15)
+    .split(/(?<=[.!?।])\s+|\n+/)
+    .map((s) => safeString(s))
+    .filter((s) => s.length >= 20 && s.length <= 260)
+    .slice(0, 25)
 }
 
-function identifyKeyFacts(sentences: string[]): string[] {
-  const facts: string[] = []
-  
-  sentences.forEach((sentence) => {
-    const fact = extractFactFromSentence(sentence)
-    if (fact && fact.length > 10) {
-      facts.push(fact)
-    }
-  })
-  
-  return facts.slice(0, 6)
+interface Fact {
+  subject: string
+  detail: string
+  fullSentence: string
 }
 
-function extractFactFromSentence(sentence: string): string | null {
-  if (!sentence || sentence.length < 10) return null
-  
+function identifyKeyFacts(sentences: string[]): Fact[] {
+  const facts: Fact[] = []
   const patterns = [
-    /(.*?)\s+(?:என்பது|என்று|என்ன|எது)\s+(.*)/i,
-    /(.*?)\s+(?:இன்|இன்)\s+(.*?)\s+(?:ஆகும்|இருக்கும்|உள்ளது)/i,
-    /(\d+(?:\.\d+)?)\s+(.*?)(?:எண்|மதிப்பு|வேகம்)/i,
-    /(.*?)\s+(?:செய்ய|செய்யப்பட|உருவாக்க|மாற்ற)\s+(.*)/i
+    /^(.{3,60}?)\s+(?:என்பது|என்பவை|எனப்படுவது)\s+(.+)$/,
+    /^(.{3,60}?)\s+(?:ஆகும்|உள்ளது|இருக்கிறது|செய்கிறது)\.?$/,
+    /^(.{3,60}?)\s*[:\-–]\s*(.+)$/,
   ]
-  
-  for (const pattern of patterns) {
-    const match = sentence.match(pattern)
-    if (match && match[1] && match[2]) {
-      return `${safeString(match[1])} - ${safeString(match[2])}`
+
+  for (const sentence of sentences) {
+    let matched = false
+    for (const pattern of patterns) {
+      const match = sentence.match(pattern)
+      if (match && match[1]) {
+        const subject = safeString(match[1])
+        const detail = safeString(match[2] || sentence)
+        if (subject.length >= 3 && detail.length >= 5) {
+          facts.push({ subject, detail, fullSentence: sentence })
+          matched = true
+          break
+        }
+      }
+    }
+    if (!matched && sentence.length >= 30) {
+      const words = sentence.split(' ')
+      const subject = words.slice(0, Math.min(3, words.length)).join(' ')
+      facts.push({ subject, detail: sentence, fullSentence: sentence })
     }
   }
-  
-  const actionWords = ['உள்ளது', 'ஆகும்', 'செய்ய', 'உருவாக்க', 'மாற்ற']
-  for (const action of actionWords) {
-    if (sentence.includes(action)) {
-      return safeSlice(sentence, 0, 100)
-    }
-  }
-  
-  return safeSlice(sentence, 0, 80) || null
+
+  return facts
 }
 
-function createQuestionsFromFacts(facts: string[], sentences: string[]): ExamQuestion[] {
+function shuffleArray<T>(items: T[]): T[] {
+  const copy = [...items]
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    ;[copy[i], copy[j]] = [copy[j], copy[i]]
+  }
+  return copy
+}
+
+function createMCQ(fact: Fact, allFacts: Fact[]): ExamQuestion {
+  const prefixes = ['அ) ', 'ஆ) ', 'இ) ', 'ஈ) ']
+  const correctText = safeTruncate(fact.detail, 8)
+
+  const distractorPool = allFacts
+    .filter((f) => f.fullSentence !== fact.fullSentence)
+    .map((f) => safeTruncate(f.detail, 8))
+    .filter((d) => d && d !== correctText)
+
+  const defaultDistractors = [
+    'மேற்கண்ட எதுவும் இல்லை',
+    'இதற்குத் தொடர்பில்லாத கருத்து',
+    'முழுமையற்ற விளக்கம்',
+  ]
+
+  const distractors: string[] = []
+  for (const d of [...distractorPool, ...defaultDistractors]) {
+    if (distractors.length >= 3) break
+    if (!distractors.includes(d) && d !== correctText) {
+      distractors.push(d)
+    }
+  }
+
+  const shuffledTexts = shuffleArray([correctText, ...distractors])
+  const options = shuffledTexts.map((text, idx) => `${prefixes[idx]}${text}`)
+  const correctIndex = shuffledTexts.indexOf(correctText)
+
+  return {
+    type: 'mcq',
+    question: `${fact.subject} என்பது எதனைக் குறிக்கிறது?`,
+    options,
+    answer: options[correctIndex],
+    explanation: fact.fullSentence,
+    marks: 1,
+  }
+}
+
+function generateLocalTamilQuestions(text: string, options: GenerateOptions): ExamQuestion[] {
+  const count = Math.min(Math.max(options.count ?? 6, 3), 15)
+  const allowedTypes = options.types?.length ? options.types : ['mcq', 'short']
+  const sentences = extractTamilSentences(text)
+  const facts = identifyKeyFacts(sentences)
   const questions: ExamQuestion[] = []
-  
-  facts.forEach((fact, index) => {
-    if (index >= 6 || !fact) return
-    
-    const parts = fact.split(' - ')
-    const subject = safeString(parts[0])
-    const detail = safeString(parts[1] || parts[0])
-    
-    if (index % 5 < 3) {
-      const mcq = createMCQ(subject, detail, sentences)
-      questions.push(mcq)
+
+  for (let i = 0; i < count && i < facts.length; i++) {
+    const fact = facts[i]
+    const type = allowedTypes[i % allowedTypes.length]
+
+    if (type === 'mcq') {
+      questions.push(createMCQ(fact, facts))
+    } else if (type === 'essay') {
+      questions.push({
+        type: 'essay',
+        question: `${fact.subject} குறித்து விரிவாக விளக்குக.`,
+        answer: fact.fullSentence,
+        marks: 5,
+      })
     } else {
       questions.push({
-        type: 'short' as const,
-        question: `${subject || 'இது'} பற்றி 2 வாக்கியங்கள் எழுதுக.`,
-        answer: `${safeSlice(fact, 0, 80)}...`,
-        marks: 2
+        type: 'short',
+        question: `${fact.subject} பற்றி சுருக்கமாக எழுதுக.`,
+        answer: fact.fullSentence,
+        marks: 2,
       })
     }
-  })
-  
-  // Always add fallback questions if too few generated
-  if (questions.length < 3) {
-    questions.push(...fallbackQuestions())
   }
-  
+
+  if (questions.length === 0) {
+    return [
+      {
+        type: 'mcq',
+        question: 'கொடுக்கப்பட்ட பாடப்பகுதியின் முதன்மைக் கருத்து என்ன?',
+        options: [
+          'அ) அடிப்படைக் கருத்து மற்றும் வரையறைகள்',
+          'ஆ) வரலாற்றுக் குறிப்புகள் மட்டும்',
+          'இ) கணிதச் சமன்பாடுகள் மட்டும்',
+          'ஈ) மேற்கண்ட எதுவும் இல்லை',
+        ],
+        answer: 'அ) அடிப்படைக் கருத்து மற்றும் வரையறைகள்',
+        explanation: 'பாடப்பகுதியின் மையக் கருத்தை அடிப்படையாகக் கொண்டது.',
+        marks: 1,
+      },
+      {
+        type: 'short',
+        question: 'இப்பாடப்பகுதியிலிருந்து இரண்டு முக்கிய குறிப்புகளை எழுதுக.',
+        answer: 'பாடப்பகுதியில் உள்ள முக்கிய வரையறைகள் மற்றும் பண்புகள்.',
+        marks: 2,
+      },
+    ]
+  }
+
   return questions
-}
-
-function createMCQ(subject: string, detail: string, sentences: string[]): ExamQuestion {
-  const baseOptions = ['அ) ', 'ஆ) ', 'இ) ', 'ஈ) ']
-  
-  // Safe wrong answers generation
-  const wrongAnswers = sentences
-    .filter(s => s && s !== detail && s.includes(subject))
-    .map(s => safeSlice(s, 0, 25))
-    .slice(0, 3)
-  
-  const options = [
-    `${baseOptions[0]}${safeSlice(detail, 0, 25)}`,
-    ...wrongAnswers.slice(0, 3).map((wrong, i) => `${baseOptions[i + 1]}${wrong}`)
-  ].slice(0, 4)
-  
-  return {
-    type: 'mcq' as const,
-    question: `${subject || 'இது'} என்றால் என்ன?`,
-    options: options.length ? options : ['அ) விவரம்', 'ஆ) வரையறை', 'இ) பண்பு', 'ஈ) உதாரணம்'],
-    answer: options[0] || 'அ) விவரம்',
-    explanation: detail,
-    marks: 1
-  }
-}
-
-function fallbackQuestions(): ExamQuestion[] {
-  return [
-    {
-      type: 'mcq' as const,
-      question: 'இந்த பாடம்/அத்தியாயம் பற்றி முக்கிய கருத்து என்ன?',
-      options: ['அ) அடிப்படைக் கருத்து', 'ஆ) வரையறைகள்', 'இ) பண்புகள்', 'ஈ) உதாரணங்கள்'],
-      answer: 'அ) அடிப்படைக் கருத்து',
-      explanation: 'பாடத்தின் முதன்மை கருத்து அல்லது வரையறை',
-      marks: 1
-    },
-    {
-      type: 'short' as const,
-      question: 'இந்த அத்தியாயத்தின் முக்கிய புள்ளி 2 எண்ணிடவும்.',
-      answer: '1. முக்கிய வரையறை 2. முக்கிய பண்பு',
-      marks: 2
-    }
-  ]
 }

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <rect width="64" height="64" rx="14" fill="#ffffff" />
+  <text
+    x="50%"
+    y="54%"
+    dominant-baseline="middle"
+    text-anchor="middle"
+    fill="#050505"
+    font-family="'Noto Sans Tamil', 'Latha', 'Vijaya', sans-serif"
+    font-size="38"
+    font-weight="800"
+  >அ</text>
+</svg>

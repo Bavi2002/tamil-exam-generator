@@ -1,17 +1,25 @@
 import type { Metadata } from 'next'
-import { Noto_Sans_Tamil } from 'next/font/google'
+import { Inter, Noto_Sans_Tamil } from 'next/font/google'
 import './globals.css'
 
-const tamilFont = Noto_Sans_Tamil({ 
-  subsets: ['tamil'], 
+const inter = Inter({
+  subsets: ['latin'],
+  weight: ['400', '500', '600', '700', '800'],
+  display: 'swap',
+  variable: '--font-inter',
+})
+
+const tamilFont = Noto_Sans_Tamil({
+  subsets: ['tamil'],
   weight: ['400', '500', '600', '700'],
   display: 'swap',
-  variable: '--font-tamil'
+  variable: '--font-tamil',
 })
 
 export const metadata: Metadata = {
-  title: 'Tamil Exam Generator',
-  description: 'AI-powered exam questions from Tamil PDFs for teachers',
+  title: 'Tamil Exam Studio — AI Question Paper Generator',
+  description:
+    'Professional monochrome studio for generating Tamil & bilingual exam papers from PDFs using Modal Ollama (Gemma 3 / Qwen) and Gemini.',
 }
 
 export default function RootLayout({
@@ -20,8 +28,8 @@ export default function RootLayout({
   children: React.ReactNode
 }): React.JSX.Element {
   return (
-    <html lang="ta">
-      <body className={`${tamilFont.variable} font-tamil`}>
+    <html lang="ta" className="dark">
+      <body className={`${inter.variable} ${tamilFont.variable} bg-[#050505] text-white antialiased`}>
         {children}
       </body>
     </html>
