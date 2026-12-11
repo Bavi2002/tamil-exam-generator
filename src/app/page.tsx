@@ -298,25 +298,29 @@ export default function Home() {
   const quizMaxMcqMarks = mcqQuestions.reduce((s, q) => s + q.marks, 0)
 
   return (
-    <main className="min-h-screen bg-[#050505] bg-grid-mono text-white selection:bg-white selection:text-black">
+    <main className="min-h-screen overflow-x-hidden bg-[#050505] bg-grid-mono text-white selection:bg-white selection:text-black">
       {/* Top Monochrome Navbar */}
-      <nav className="sticky top-0 z-30 border-b border-white/10 bg-[#050505]/85 backdrop-blur-xl no-print">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-white text-black flex items-center justify-center font-black text-base tracking-tighter">
-              த
+      <nav className="sticky top-0 z-30 border-b border-white/10 bg-[#050505]/90 backdrop-blur-xl no-print">
+        <div className="max-w-6xl mx-auto px-3.5 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-white text-black flex items-center justify-center font-black text-sm sm:text-base tracking-tighter flex-shrink-0">
+              அ
             </div>
-            <div>
-              <p className="text-sm font-bold tracking-tight text-white leading-none">{t.brand}</p>
-              <p className="text-[11px] text-zinc-400 mt-0.5">{t.brandSub}</p>
+            <div className="min-w-0">
+              <p className="text-xs sm:text-sm font-bold tracking-tight text-white leading-none truncate">
+                {t.brand}
+              </p>
+              <p className="text-[10px] sm:text-[11px] text-zinc-400 mt-0.5 truncate">
+                {t.brandSub}
+              </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-shrink-0">
             <button
               type="button"
               onClick={toggleUiLang}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-white/15 bg-white text-black hover:bg-zinc-200 text-xs font-semibold transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-lg border border-white/15 bg-white text-black hover:bg-zinc-200 text-xs font-semibold transition-colors min-h-[36px]"
               title="Switch Language / மொழி மாற்று"
             >
               <Languages className="w-3.5 h-3.5" />
@@ -326,24 +330,24 @@ export default function Home() {
         </div>
       </nav>
 
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-10">
+      <div className="max-w-6xl mx-auto px-3.5 sm:px-6 py-6 sm:py-12 space-y-6 sm:space-y-10">
         {/* Hero */}
-        <header className="text-center space-y-4 no-print">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-white/15 bg-white/[0.04] text-zinc-300 text-xs font-medium tracking-wide">
-            <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
-            <span>{t.badge}</span>
+        <header className="text-center space-y-3 sm:space-y-4 no-print">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-white/15 bg-white/[0.04] text-zinc-300 text-[10px] sm:text-xs font-medium tracking-wide max-w-full">
+            <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse flex-shrink-0" />
+            <span className="truncate">{t.badge}</span>
           </div>
-          <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-white">
+          <h1 className="text-2xl sm:text-5xl font-extrabold tracking-tight text-white leading-tight">
             {t.heroTitle}
           </h1>
-          <p className="text-sm sm:text-base text-zinc-400 max-w-2xl mx-auto leading-relaxed">
+          <p className="text-xs sm:text-base text-zinc-400 max-w-2xl mx-auto leading-relaxed px-2">
             {t.heroDesc}
           </p>
         </header>
 
-        {/* Minimal Monochrome Stepper */}
+        {/* Responsive Stepper */}
         <div className="flex items-center justify-center no-print">
-          <ol className="inline-flex flex-wrap items-center gap-2 p-1.5 rounded-2xl border border-white/10 bg-[#0d0d0d]">
+          <ol className="grid grid-cols-3 w-full max-w-2xl gap-1.5 sm:gap-2 p-1.5 rounded-2xl border border-white/10 bg-[#0d0d0d]">
             {[
               { id: 'upload', label: t.stepUpload },
               { id: 'review', label: t.stepReview },
@@ -356,7 +360,7 @@ export default function Home() {
               return (
                 <li
                   key={step.id}
-                  className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold tracking-wide transition-all ${
+                  className={`flex items-center justify-center gap-1.5 px-2 sm:px-4 py-2 rounded-xl text-[11px] sm:text-xs font-semibold tracking-wide text-center transition-all ${
                     isActive
                       ? 'bg-white text-black shadow-sm'
                       : isDone
@@ -364,8 +368,8 @@ export default function Home() {
                         : 'text-zinc-500'
                   }`}
                 >
-                  {isDone && <CheckCircle2 className="w-3.5 h-3.5" />}
-                  <span>{step.label}</span>
+                  {isDone && <CheckCircle2 className="w-3.5 h-3.5 flex-shrink-0 hidden sm:inline" />}
+                  <span className="truncate">{step.label}</span>
                 </li>
               )
             })}
@@ -430,24 +434,24 @@ export default function Home() {
                 )}
               </div>
 
-              <div className="mt-6 pt-5 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-3">
-                <span className="text-xs text-zinc-400">{t.orPasteText}</span>
-                <div className="flex items-center gap-2">
+              <div className="mt-5 pt-5 border-t border-white/10 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+                <span className="text-xs text-zinc-400 text-center sm:text-left">{t.orPasteText}</span>
+                <div className="grid grid-cols-2 sm:flex items-center gap-2">
                   <button
                     type="button"
                     onClick={handleOpenManualText}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-semibold text-white transition-colors"
+                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-2 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-semibold text-white transition-colors"
                   >
                     <Pencil className="w-3.5 h-3.5" />
-                    {t.pasteBtn}
+                    <span>{t.pasteBtn}</span>
                   </button>
                   <button
                     type="button"
                     onClick={loadDemoText}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white text-black hover:bg-zinc-200 text-xs font-semibold transition-colors"
+                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-2 rounded-xl bg-white text-black hover:bg-zinc-200 text-xs font-semibold transition-colors"
                   >
                     <BookOpen className="w-3.5 h-3.5" />
-                    {t.loadDemo}
+                    <span>{t.loadDemo}</span>
                   </button>
                 </div>
               </div>
@@ -457,15 +461,15 @@ export default function Home() {
 
         {/* STEP 2: Review & Configure */}
         {currentStep === 'review' && ocrResult && (
-          <section className="space-y-6 no-print">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="bg-[#0c0c0c] rounded-2xl p-4 border border-white/10 flex items-center gap-3">
-                <CheckCircle2 className="w-6 h-6 text-white flex-shrink-0" />
-                <div>
-                  <p className="text-[11px] uppercase tracking-wider text-zinc-500">
+          <section className="space-y-4 sm:space-y-6 no-print">
+            <div className="grid grid-cols-3 gap-2 sm:gap-4">
+              <div className="bg-[#0c0c0c] rounded-2xl p-3 sm:p-4 border border-white/10 flex items-center gap-2 sm:gap-3">
+                <CheckCircle2 className="w-5 h-5 sm:w-6 sm:h-6 text-white flex-shrink-0 hidden sm:block" />
+                <div className="min-w-0">
+                  <p className="text-[10px] sm:text-[11px] uppercase tracking-wider text-zinc-500 truncate">
                     {t.methodLabel}
                   </p>
-                  <p className="text-sm font-bold text-white">
+                  <p className="text-xs sm:text-sm font-bold text-white truncate">
                     {ocrResult.method === 'tesseract-ocr'
                       ? t.methodOcr
                       : ocrResult.method === 'demo'
@@ -474,35 +478,35 @@ export default function Home() {
                   </p>
                 </div>
               </div>
-              <div className="bg-[#0c0c0c] rounded-2xl p-4 border border-white/10">
-                <p className="text-[11px] uppercase tracking-wider text-zinc-500">
+              <div className="bg-[#0c0c0c] rounded-2xl p-3 sm:p-4 border border-white/10 min-w-0">
+                <p className="text-[10px] sm:text-[11px] uppercase tracking-wider text-zinc-500 truncate">
                   {t.accuracy} / {t.pages}
                 </p>
-                <p className="text-sm font-bold text-white mt-0.5">
+                <p className="text-xs sm:text-sm font-bold text-white mt-0.5 truncate">
                   {ocrResult.confidence.toFixed(1)}% • {ocrResult.pages}
                 </p>
               </div>
-              <div className="bg-[#0c0c0c] rounded-2xl p-4 border border-white/10">
-                <p className="text-[11px] uppercase tracking-wider text-zinc-500">
+              <div className="bg-[#0c0c0c] rounded-2xl p-3 sm:p-4 border border-white/10 min-w-0">
+                <p className="text-[10px] sm:text-[11px] uppercase tracking-wider text-zinc-500 truncate">
                   {t.characters}
                 </p>
-                <p className="text-sm font-bold text-white mt-0.5">
+                <p className="text-xs sm:text-sm font-bold text-white mt-0.5 truncate">
                   {activeText.length.toLocaleString()}
                 </p>
               </div>
             </div>
 
-            <div className="grid lg:grid-cols-3 gap-6">
+            <div className="grid lg:grid-cols-3 gap-5 sm:gap-6">
               {/* Editable Source Text */}
-              <div className="lg:col-span-2 bg-[#0c0c0c] rounded-3xl p-6 border border-white/10 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-base font-bold text-white">{t.extractedTextTitle}</h2>
+              <div className="lg:col-span-2 bg-[#0c0c0c] rounded-3xl p-4 sm:p-6 border border-white/10 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <h2 className="text-sm sm:text-base font-bold text-white">{t.extractedTextTitle}</h2>
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       disabled={isCleaning || !activeText.trim()}
                       onClick={handleCleanText}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-black hover:bg-zinc-200 text-xs font-semibold disabled:opacity-40"
+                      className="inline-flex items-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-lg bg-white text-black hover:bg-zinc-200 text-xs font-semibold disabled:opacity-40"
                     >
                       <Sparkles className="w-3.5 h-3.5" />
                       {isCleaning ? t.cleaningText : t.cleanTextBtn}
@@ -512,7 +516,7 @@ export default function Home() {
                         type="button"
                         disabled={loading}
                         onClick={rescanWithOcr}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-medium text-zinc-200 disabled:opacity-40"
+                        className="inline-flex items-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-medium text-zinc-200 disabled:opacity-40"
                       >
                         <FileText className="w-3.5 h-3.5" />
                         {t.rescanOcrBtn}
@@ -522,7 +526,7 @@ export default function Home() {
                       type="button"
                       disabled={isTranslating || !activeText.trim()}
                       onClick={() => handleTranslateSourceText(uiLang === 'ta' ? 'en' : 'ta')}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-medium text-zinc-200 disabled:opacity-40"
+                      className="inline-flex items-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-medium text-zinc-200 disabled:opacity-40"
                     >
                       <Languages className="w-3.5 h-3.5" />
                       {isTranslating
@@ -534,7 +538,7 @@ export default function Home() {
                     <button
                       type="button"
                       onClick={resetAll}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-white/10 text-xs font-medium text-zinc-400 hover:text-white"
+                      className="inline-flex items-center gap-1 px-3 py-2 sm:py-1.5 rounded-lg border border-white/10 text-xs font-medium text-zinc-400 hover:text-white"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
                       {t.changePdf}
@@ -544,8 +548,8 @@ export default function Home() {
                 <textarea
                   value={editableText || ocrResult.text}
                   onChange={(e) => setEditableText(e.target.value)}
-                  rows={14}
-                  className="w-full rounded-2xl border border-white/10 bg-[#050505] p-4 text-sm text-zinc-100 leading-relaxed focus:outline-none focus:border-white/40 placeholder:text-zinc-600"
+                  rows={9}
+                  className="w-full rounded-2xl border border-white/10 bg-[#050505] p-3.5 sm:p-4 text-sm text-zinc-100 leading-relaxed focus:outline-none focus:border-white/40 placeholder:text-zinc-600 sm:min-h-[300px]"
                   placeholder="தமிழ் பாடப்பகுதியை இங்கே ஒட்டவும்..."
                 />
               </div>
@@ -697,33 +701,33 @@ export default function Home() {
             </div>
 
             {/* Control Toolbar */}
-            <div className="bg-[#0c0c0c] rounded-3xl p-4 sm:p-5 border border-white/10 flex flex-col lg:flex-row lg:items-center justify-between gap-4 no-print">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-white text-black">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  {questions.length} {t.questionsReady}
-                </span>
-                <span className="px-3 py-1 rounded-full text-xs font-semibold border border-white/15 text-zinc-200">
-                  {t.totalMarks}: {totalMarks}
-                </span>
-                {modelUsed && (
-                  <span className="px-3 py-1 rounded-full text-xs font-mono border border-white/10 text-zinc-400">
-                    {generationSource === 'modal-ollama'
-                      ? `Modal • ${modelUsed}`
-                      : generationSource === 'gemini'
-                        ? 'Gemini 2.5 Flash'
-                        : 'Local Tamil NLP'}
+            <div className="bg-[#0c0c0c] rounded-3xl p-4 sm:p-5 border border-white/10 flex flex-col gap-4 no-print">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-white text-black">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    {questions.length} {t.questionsReady}
                   </span>
-                )}
-              </div>
+                  <span className="px-3 py-1 rounded-full text-xs font-semibold border border-white/15 text-zinc-200">
+                    {t.totalMarks}: {totalMarks}
+                  </span>
+                  {modelUsed && (
+                    <span className="px-3 py-1 rounded-full text-xs font-mono border border-white/10 text-zinc-400">
+                      {generationSource === 'modal-ollama'
+                        ? `Modal • ${modelUsed}`
+                        : generationSource === 'gemini'
+                          ? 'Gemini 2.5 Flash'
+                          : 'Local Tamil NLP'}
+                    </span>
+                  )}
+                </div>
 
-              <div className="flex flex-wrap items-center gap-2">
                 {/* Mode Toggle: Paper vs Interactive Quiz */}
-                <div className="inline-flex rounded-xl border border-white/15 p-0.5 bg-[#050505]">
+                <div className="grid grid-cols-2 w-full sm:w-auto rounded-xl border border-white/15 p-0.5 bg-[#050505]">
                   <button
                     type="button"
                     onClick={() => setViewMode('paper')}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                    className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-lg text-xs font-semibold transition-colors ${
                       viewMode === 'paper' ? 'bg-white text-black' : 'text-zinc-400 hover:text-white'
                     }`}
                   >
@@ -733,7 +737,7 @@ export default function Home() {
                   <button
                     type="button"
                     onClick={() => setViewMode('quiz')}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                    className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-lg text-xs font-semibold transition-colors ${
                       viewMode === 'quiz' ? 'bg-white text-black' : 'text-zinc-400 hover:text-white'
                     }`}
                   >
@@ -741,12 +745,14 @@ export default function Home() {
                     {t.modeQuiz}
                   </button>
                 </div>
+              </div>
 
+              <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 pt-3 border-t border-white/10">
                 {viewMode === 'paper' && (
                   <button
                     type="button"
                     onClick={() => setShowAnswers((v) => !v)}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-semibold text-zinc-200"
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-2 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-semibold text-zinc-200"
                   >
                     {showAnswers ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                     <span>{showAnswers ? t.hideAnswers : t.showAnswers}</span>
@@ -757,7 +763,7 @@ export default function Home() {
                   type="button"
                   disabled={isTranslating}
                   onClick={handleTranslatePaper}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-semibold text-zinc-200 disabled:opacity-40"
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-2 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-semibold text-zinc-200 disabled:opacity-40"
                 >
                   <Languages className="w-3.5 h-3.5" />
                   <span>
@@ -772,7 +778,7 @@ export default function Home() {
                 <button
                   type="button"
                   onClick={copyAll}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-semibold text-zinc-200"
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-2 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-semibold text-zinc-200"
                 >
                   {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                   <span>{copied ? t.copied : t.copy}</span>
@@ -781,7 +787,7 @@ export default function Home() {
                 <button
                   type="button"
                   onClick={() => downloadFile('txt')}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-semibold text-zinc-200"
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-2 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-semibold text-zinc-200"
                 >
                   <Download className="w-3.5 h-3.5" />
                   <span>TXT</span>
@@ -790,7 +796,7 @@ export default function Home() {
                 <button
                   type="button"
                   onClick={() => downloadFile('json')}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-semibold text-zinc-200"
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-2 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-semibold text-zinc-200"
                 >
                   <Download className="w-3.5 h-3.5" />
                   <span>JSON</span>
@@ -799,7 +805,7 @@ export default function Home() {
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white text-black hover:bg-zinc-200 text-xs font-bold"
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-2 rounded-xl bg-white text-black hover:bg-zinc-200 text-xs font-bold"
                 >
                   <Printer className="w-3.5 h-3.5" />
                   <span>{t.printPdf}</span>
@@ -808,7 +814,7 @@ export default function Home() {
                 <button
                   type="button"
                   onClick={resetAll}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-white/10 text-xs font-semibold text-zinc-400 hover:text-white"
+                  className="col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-2 rounded-xl border border-white/10 text-xs font-semibold text-zinc-400 hover:text-white"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   <span>{t.newExam}</span>
@@ -842,14 +848,14 @@ export default function Home() {
             )}
 
             {/* Questions Grid */}
-            <div className="grid md:grid-cols-2 gap-5">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
               {questions.map((q, index) => {
                 const isEditing = editingIndex === index && editDraft
 
                 return (
                   <article
                     key={index}
-                    className="bg-[#0c0c0c] rounded-3xl p-6 border border-white/10 space-y-4 print-card"
+                    className="bg-[#0c0c0c] rounded-3xl p-4 sm:p-6 border border-white/10 space-y-4 print-card break-words"
                   >
                     {isEditing ? (
                       <div className="space-y-3 no-print">
@@ -1031,7 +1037,7 @@ export default function Home() {
                 <button
                   type="button"
                   onClick={() => setQuizSubmitted(true)}
-                  className="px-8 py-3.5 rounded-2xl bg-white text-black font-bold text-sm hover:bg-zinc-200 transition-colors"
+                  className="w-full sm:w-auto px-8 py-4 sm:py-3.5 rounded-2xl bg-white text-black font-bold text-sm hover:bg-zinc-200 transition-colors"
                 >
                   {t.submitQuiz}
                 </button>
